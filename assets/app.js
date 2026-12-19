@@ -21,9 +21,136 @@ window.setCat=c=>{cur=c;render()};render();
 const series=[...new Set(O.filter(x=>x.value!=null).map(x=>x.item+' · '+x.kind))];
 const sel=document.getElementById('series');sel.innerHTML=series.map(s=>`<option>${s}</option>`).join('');
 sel.value=series.find(s=>s.includes('DDR5 16Gb (2Gx8)')&&s.includes('spot'))||series[0];
-function line(cv,pts,label){const c=cv.getContext('2d');c.clearRect(0,0,cv.width,cv.height);if(!pts.length)return;{const cs0=getComputedStyle(document.documentElement);c.strokeStyle=cs0.getPropertyValue('--chart-grid').trim()||'#2b364d';c.lineWidth=1;for(let g=0;g<=4;g++){let gy=50+g*(cv.height-100)/4;c.beginPath();c.moveTo(60,gy);c.lineTo(cv.width-40,gy);c.stroke();}}let vals=pts.map(p=>p[1]),mn=Math.min(...vals,0),mx=Math.max(...vals);const cs=getComputedStyle(document.documentElement);c.strokeStyle=cs.getPropertyValue('--chart-line').trim()||'#8ec5ff';c.fillStyle=cs.getPropertyValue('--chart-text').trim()||'#e8edf5';c.font='13px system-ui,sans-serif';c.lineWidth=3;c.beginPath();pts.forEach((p,i)=>{let x=60+i*(cv.width-100)/Math.max(1,pts.length-1),y=cv.height-50-(p[1]-mn)/(mx-mn||1)*(cv.height-100);i?c.lineTo(x,y):c.moveTo(x,y);c.fillText(p[0],x-20,cv.height-20);c.fillText(p[1],x-10,y-8)});c.stroke();c.fillText(label,60,25)}
-function draw(){let [item,kind]=sel.value.split(' · ');line(document.getElementById('chart'),O.filter(x=>x.item==item&&x.kind==kind&&x.value!=null).map(x=>[x.period,x.value]),sel.value)}
+
+// --- Period parsing / short axis labels -------------------------------------
+// Raw periods arrive as "27 Nov 2026", "Nov 2026", "2H Oct 2026",
+// "week of 7 Dec 2026" or "4Q25". Axis labels use one consistent short
+// form: "27 Nov ’26", "Nov ’26", "Q4 ’25".
+const MONTHS={Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
+const MONTH_NAMES=Object.keys(MONTHS);
+function parsePeriod(period){
+  let m=String(period).match(/^([1-4])Q(\d{2})$/);
+  if(m)return{sort:(2000+ +m[2])*372+(+m[1]-1)*93,label:`Q${m[1]} ’${m[2]}`};
+  m=String(period).match(/(?:week of |2H )?(\d{1,2})?\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{4})/);
+  if(m){const day=m[1]?+m[1]:1,mon=MONTHS[m[2]],yr=+m[3];
+    return{sort:yr*372+mon*31+day,label:(m[1]?day+' ':'')+MONTH_NAMES[mon]+' ’'+String(yr).slice(2)};}
+  return{sort:0,label:String(period)};
+}
+const shortLabel=period=>parsePeriod(period).label;
+
+// Pick at most `max` evenly spaced tick indices, always including the
+// first and last point, and never repeating the same label twice in a row.
+function tickIndices(labels,max){
+  const n=labels.length;if(n<=max)return labels.map((_,i)=>i);
+  const idx=[];for(let k=0;k<max;k++)idx.push(Math.round(k*(n-1)/(max-1)));
+  return [...new Set(idx)].filter((i,k,a)=>k===0||labels[i]!==labels[a[k-1]]);
+}
+function fmtVal(v){const a=Math.abs(v);
+  if(a>=1000)return (v/1000).toFixed(a>=10000?0:1).replace(/\.0$/,'')+'k';
+  return String(Math.round(v*10)/10);}
+
+// Responsive canvas: backing store matches the rendered CSS size (x DPR),
+// so axis text stays ~12px on mobile instead of shrinking with a fixed
+// 1000px-wide bitmap.
+function fitCanvas(cv){
+  const dpr=window.devicePixelRatio||1;
+  const w=cv.clientWidth||cv.parentElement.clientWidth||320;
+  const h=cv.clientHeight||320;
+  cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
+  const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);
+  return{c,w,h};
+}
+
+// pts: [{label, value, group?}] — with group set, points sharing a group
+// share one x position (slight jitter) and no line connects different
+// series, which is how the QoQ forecasts (many items per quarter) plot.
+function line(cv,pts,label,grouped){
+  const{c,w,h}=fitCanvas(cv);c.clearRect(0,0,w,h);if(!pts.length)return;
+  const cs=getComputedStyle(document.documentElement);
+  const col=n=>cs.getPropertyValue(n).trim();
+  const narrow=w<560;
+  const mL=46,mR=14,mT=32,mB=narrow?52:38; // extra bottom room for rotated labels
+  const plotW=w-mL-mR,plotH=h-mT-mB;
+  let vals=pts.map(p=>p.value),mn=Math.min(...vals),mx=Math.max(...vals);
+  if(mn>0)mn=0; if(mx===mn)mx=mn+1;
+  const pad=(mx-mn)*0.08;mx+=pad;if(mn<0)mn-=pad;
+  const y=v=>mT+plotH-(v-mn)/(mx-mn)*plotH;
+
+  // x positions
+  let groups=null,xOf;
+  if(grouped){
+    groups=[...new Set(pts.map(p=>p.group))];
+    const step=plotW/Math.max(1,groups.length);
+    const seen={};
+    xOf=p=>{const gi=groups.indexOf(p.group);
+      const total=pts.filter(q=>q.group===p.group).length;
+      const k=seen[p.group]=(seen[p.group]||0)+1;
+      const spread=Math.min(step*0.62,total*13);
+      return mL+step*(gi+0.5)+(total>1?(k-1)/(total-1)-0.5:0)*spread;};
+  }else{
+    xOf=(p,i)=>pts.length===1?mL+plotW/2:mL+i*plotW/(pts.length-1);
+  }
+  const xs=pts.map((p,i)=>xOf(p,i));
+
+  c.font='12px system-ui,sans-serif';
+  // Horizontal gridlines + y-axis labels (4 lines is enough)
+  c.lineWidth=1;c.textAlign='right';c.textBaseline='middle';
+  for(let g=0;g<=4;g++){const v=mn+(mx-mn)*g/4,gy=y(v);
+    c.strokeStyle=col('--chart-grid')||'#2b364d';
+    c.beginPath();c.moveTo(mL,gy);c.lineTo(w-mR,gy);c.stroke();
+    c.fillStyle=col('--chart-text')||'#e8edf5';c.fillText(fmtVal(v),mL-7,gy);}
+  // Zero line, if in range, slightly stronger
+  if(mn<0&&mx>0){c.strokeStyle=col('--chart-text')||'#e8edf5';c.globalAlpha=.45;
+    c.beginPath();c.moveTo(mL,y(0));c.lineTo(w-mR,y(0));c.stroke();c.globalAlpha=1;}
+
+  // X-axis ticks: only as many as fit without crowding
+  const tickLabels=grouped?groups:pts.map(p=>p.label);
+  const maxTicks=Math.max(2,Math.min(7,Math.floor(plotW/(narrow?64:92))));
+  const ticks=tickIndices(tickLabels,maxTicks);
+  const tickX=i=>grouped?mL+plotW/groups.length*(i+0.5)
+                         :(pts.length===1?mL+plotW/2:mL+i*plotW/(pts.length-1));
+  c.strokeStyle=col('--chart-grid')||'#2b364d';
+  ticks.forEach(i=>{const tx=tickX(i); // faint vertical guide per shown tick
+    c.beginPath();c.moveTo(tx,mT);c.lineTo(tx,mT+plotH);c.stroke();});
+  c.fillStyle=col('--chart-text')||'#e8edf5';c.textBaseline='top';
+  ticks.forEach(i=>{const tx=tickX(i),t=tickLabels[i];
+    if(narrow){ // rotate so short dates never collide on phones
+      c.save();c.translate(tx,h-mB+8);c.rotate(-Math.PI/6);
+      c.textAlign='center';c.fillText(t,0,0);c.restore();
+    }else{
+      c.textAlign=i===0?'left':(i===tickLabels.length-1?'right':'center');
+      c.fillText(t,tx,h-mB+8);}});
+
+  // Data
+  c.strokeStyle=col('--chart-line')||'#8ec5ff';c.fillStyle=col('--chart-line')||'#8ec5ff';
+  if(!grouped&&pts.length>1){c.lineWidth=2.5;c.lineJoin='round';c.beginPath();
+    pts.forEach((p,i)=>i?c.lineTo(xs[i],y(p.value)):c.moveTo(xs[i],y(p.value)));c.stroke();}
+  pts.forEach((p,i)=>{c.beginPath();c.arc(xs[i],y(p.value),grouped?3.5:3,0,7);c.fill();});
+  // Value label only on the latest point (the rest is on the y-axis)
+  if(!grouped){const i=pts.length-1;c.fillStyle=col('--chart-text')||'#e8edf5';
+    c.textAlign='right';c.textBaseline='bottom';
+    c.fillText(fmtVal(pts[i].value),Math.min(xs[i]+4,w-mR),y(pts[i].value)-7);}
+  // Title, truncated to fit
+  c.fillStyle=col('--chart-text')||'#e8edf5';c.textAlign='left';c.textBaseline='alphabetic';
+  c.font='600 13px system-ui,sans-serif';
+  let title=label;while(title.length>4&&c.measureText(title).width>plotW)title=title.slice(0,-2);
+  c.fillText(title+(title!==label?'…':''),mL,20);
+}
+function draw(){let [item,kind]=sel.value.split(' · ');
+  const pts=O.filter(x=>x.item==item&&x.kind==kind&&x.value!=null)
+    .map(x=>({label:shortLabel(x.period),value:x.value,sort:parsePeriod(x.period).sort}))
+    .sort((a,b)=>a.sort-b.sort);
+  line(document.getElementById('chart'),pts,sel.value,false);}
 sel.onchange=draw;
-let q=O.filter(x=>x.kind=='forecast_qoq').map(x=>[x.period+' '+x.item.slice(0,18),x.chg??((x.lo+(x.hi??x.lo))/2)]);
-window.__redrawCharts=()=>{draw();line(document.getElementById('qoq'),q,'Contract QoQ % (range midpoint)');};window.__redrawCharts();
+// QoQ: one x slot per quarter; each dot is one item's forecast for that
+// quarter (see table for which), instead of a line zig-zagging between
+// unrelated items with a long label under every point.
+let q=O.filter(x=>x.kind=='forecast_qoq')
+  .map(x=>({label:shortLabel(x.period),group:shortLabel(x.period),
+            value:x.chg??((x.lo+(x.hi??x.lo))/2),sort:parsePeriod(x.period).sort}))
+  .sort((a,b)=>a.sort-b.sort);
+window.__redrawCharts=()=>{draw();line(document.getElementById('qoq'),q,'Contract QoQ % (range midpoint)',true);};
+window.__redrawCharts();
+let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);
+  resizeTimer=setTimeout(window.__redrawCharts,120);});
 });

@@ -27,7 +27,10 @@ h1{margin:0}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
 .card{background:var(--card-bg);padding:14px;border-radius:10px;box-shadow:var(--shadow)}
 .big{font-size:28px;font-weight:700}
-canvas{width:100%;height:auto;background:var(--chart-bg);border:1px solid var(--border);border-radius:10px}
+canvas{display:block;width:100%;height:340px;background:var(--chart-bg);border:1px solid var(--border);border-radius:10px}
+#qoq{height:300px}
+.chart-note{color:var(--muted);font-size:13px;margin:6px 2px 0}
+@media (max-width:560px){canvas{height:300px}#qoq{height:270px}select{max-width:100%}}
 select,button{font:inherit;padding:8px;border-radius:8px;margin:4px;background:var(--control-bg);color:var(--control-text);border:1px solid var(--control-border)}
 button{cursor:pointer}
 button.active{background:var(--active-bg);color:var(--active-text);border-color:var(--active-bg);font-weight:600}
