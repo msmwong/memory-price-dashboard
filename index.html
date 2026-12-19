@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Memory Price Dashboard</title><link rel="stylesheet" href="assets/styles.css"></head><body>
+<header><h1>Memory Price Dashboard</h1><p>Spot vs contract prices across DDR5, DDR4, server RDIMM, LPDDR, NAND/SSD and HBM.</p><p class="note">Static GitHub snapshot · 19 Dec 2026 · The Muse version refreshes weekly; this page does not auto-update.</p></header>
+<main>
+<section class="signal"><h2>Cycle signal</h2><div id="signal"></div><p>Spot prices lead contract prices: sustained spot weakness with still-rising contracts is a classic late-cycle divergence. Exact RDIMM/HBM contract levels are paywalled in public sources and are labelled as gaps/estimates, not filled in.</p></section>
+<section><h2>Spot premium over contract</h2><div id="spreads" class="grid"></div></section>
+<section><h2>Maker context</h2><div id="equities" class="grid"></div></section>
+<section><h2>Charts</h2><label>Series <select id="series"></select></label><canvas id="chart" width="1000" height="360"></canvas><h3>Contract QoQ change (% , midpoint of range)</h3><canvas id="qoq" width="1000" height="320"></canvas></section>
+<section><h2>Sourced observations</h2><div id="filters"></div><div class="tablewrap"><table><thead><tr><th>Category</th><th>Item</th><th>Kind</th><th>Period</th><th>Value</th><th>Change</th><th>Basis</th><th>Note</th><th>Source</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+</main><footer>Sources linked per row. Forecasts/estimates labelled. Not investment advice.</footer>
+<script src="assets/app.js"></script></body></html>
