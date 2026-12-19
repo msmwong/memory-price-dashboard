@@ -1,7 +1,7 @@
 :root,:root[data-theme="dark"]{
   color-scheme:dark;
   --bg:#0f1420;--text:#e8edf5;--muted:#aeb9cc;--accent:#f0c674;--signal-bg:#1d2638;
-  --card-bg:#1a2233;--chart-bg:#141b29;--chart-line:#8ec5ff;--chart-text:#e8edf5;--chart-grid:#2b364d;
+  --card-bg:#1a2233;--chart-bg:#141b29;--chart-line:#8ec5ff;--chart-text:#e8edf5;--chart-grid:#2b364d;--contract-line:#f0c674;--premium-fill:rgba(240,198,116,.20);
   --border:#2b364d;--link:#8ec5ff;--up:#ff8a8a;--down:#7ee2a0;
   --control-bg:#1a2233;--control-text:#e8edf5;--control-border:#3a4763;
   --active-bg:#f0c674;--active-text:#1a1405;--shadow:none;
@@ -9,7 +9,7 @@
 :root[data-theme="light"]{
   color-scheme:light;
   --bg:#f4f6fa;--text:#172033;--muted:#526078;--accent:#9a6500;--signal-bg:#fff3d6;
-  --card-bg:#ffffff;--chart-bg:#ffffff;--chart-line:#1663c7;--chart-text:#172033;--chart-grid:#d5dce8;
+  --card-bg:#ffffff;--chart-bg:#ffffff;--chart-line:#1663c7;--chart-text:#172033;--chart-grid:#d5dce8;--contract-line:#b45309;--premium-fill:rgba(180,83,9,.16);
   --border:#d5dce8;--link:#0b5cad;--up:#b42318;--down:#067647;
   --control-bg:#ffffff;--control-text:#172033;--control-border:#b8c2d4;
   --active-bg:#f0c674;--active-text:#1a1405;--shadow:0 1px 4px rgba(23,32,51,.10);
@@ -43,3 +43,15 @@ a{color:var(--link)}
 .down{color:var(--down)}
 small,footer{color:var(--muted)}
 .range-toggle{display:inline-flex;gap:2px;vertical-align:middle;margin:4px 0}.range-toggle button{margin:0;padding:6px 12px;border-radius:999px}.range-toggle button.active{background:var(--active-bg);color:var(--active-text);border-color:var(--active-bg);font-weight:600}
+
+.spreads-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px;margin-top:10px}
+.spread-card{background:var(--card-bg);padding:14px;border-radius:10px;box-shadow:var(--shadow)}
+.spread-head{display:flex;justify-content:space-between;gap:12px;align-items:start;flex-wrap:wrap}
+.spread-premium{font-size:26px;font-weight:700;line-height:1}
+.spread-legend{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0 8px;color:var(--muted);font-size:13px}
+.spread-legend span{display:inline-flex;align-items:center;gap:6px}
+.swatch{display:inline-block;width:22px;height:3px;border-radius:2px;background:var(--chart-line)}
+.swatch.contract{background:var(--contract-line)}
+.swatch.premium{height:10px;background:var(--premium-fill);border:1px solid var(--contract-line)}
+.spread-card canvas{height:260px}
+@media (max-width:560px){.spread-card canvas{height:240px}}

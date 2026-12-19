@@ -8,9 +8,6 @@ if(window.matchMedia){const mq=window.matchMedia('(prefers-color-scheme: light)'
 fetch('data/data.json').then(r=>r.json()).then(d=>{
 const O=d.observations.map(a=>({cat:a[0],item:a[1],kind:a[2],period:a[3],value:a[4],unit:a[5],chg:a[6],lo:a[7],hi:a[8],basis:a[9],note:a[10],src:a[11],sdate:a[12],url:a[13]}));
 document.getElementById('signal').innerHTML=`<div class="big">${d.signal}</div><p>${O.length} observations · snapshot ${d.snapshotDate}</p>`;
-// spreads: latest spot vs latest contract same item+unit
-const by={};O.filter(x=>x.value!=null&&(x.kind=='spot'||x.kind=='contract')).forEach(x=>{by[x.item+'|'+x.unit]=by[x.item+'|'+x.unit]||{};by[x.item+'|'+x.unit][x.kind]=x});
-document.getElementById('spreads').innerHTML=Object.entries(by).filter(([k,v])=>v.spot&&v.contract).map(([k,v])=>{let p=(v.spot.value/v.contract.value-1)*100;return `<div class="card"><b>${v.spot.item}</b><div class="big ${p>=0?'up':'down'}">${p>=0?'+':''}${p.toFixed(1)}%</div>Spot $${v.spot.value} (${v.spot.period})<br>Contract $${v.contract.value} (${v.contract.period})<br><small>${v.spot.unit}</small></div>`}).join('')||'No matched pairs';
 document.getElementById('equities').innerHTML=d.equities.map(e=>`<div class="card"><b>${e.symbol}</b> ${e.name}<div class="big">${e.currency} ${e.price.toLocaleString()}</div><span class="${e.changePct>=0?'down':'up'}">${e.changePct.toFixed(2)}%</span> · 52w ${e.week52Low.toLocaleString()}–${e.week52High.toLocaleString()}<br><small>${e.asOf}</small></div>`).join('');
 const cats=['All',...new Set(O.map(x=>x.cat))];let cur='All';
 function render(){document.getElementById('rows').innerHTML=O.filter(x=>cur=='All'||x.cat==cur).map(x=>`<tr><td>${x.cat}</td><td>${x.item}</td><td>${x.kind}</td><td>${x.period}</td><td>${x.value==null?(x.lo!=null?x.lo+'–'+(x.hi??'')+' % QoQ':'—'):'$'+x.value+' '+x.unit}</td><td>${x.chg==null?'':x.chg+'%'}</td><td>${x.basis}</td><td>${x.note}</td><td><a href="${x.url}" target="_blank" rel="noopener">${x.src}</a><br>${x.sdate}</td></tr>`).join('');
@@ -160,6 +157,77 @@ function line(cv,pts,label,grouped,domain){
   let title=label;while(title.length>4&&c.measureText(title).width>plotW)title=title.slice(0,-2);
   c.fillText(title+(title!==label?'…':''),mL,20);
 }
+
+// Spot vs contract on ONE chart per chip: same USD axis, two lines,
+// gap shaded, latest premium labelled in the card header/legend.
+function interpAt(pts,t){
+  if(t<=pts[0].time)return pts[0].value;
+  if(t>=pts[pts.length-1].time)return pts[pts.length-1].value;
+  for(let i=1;i<pts.length;i++)if(t<=pts[i].time){
+    const a=pts[i-1],b=pts[i];return a.value+(b.value-a.value)*(t-a.time)/(b.time-a.time);}
+  return pts[pts.length-1].value;
+}
+function dualLine(cv,spot,contract,unit){
+  const{c,w,h}=fitCanvas(cv);c.clearRect(0,0,w,h);
+  const cs=getComputedStyle(document.documentElement),col=n=>cs.getPropertyValue(n).trim();
+  const narrow=w<560,mL=48,mR=16,mT=18,mB=narrow?52:38,plotW=w-mL-mR,plotH=h-mT-mB;
+  const all=[...spot,...contract];
+  const t0=Math.min(...all.map(p=>p.time)),t1=Math.max(...all.map(p=>p.time));
+  const vals=all.map(p=>p.value);let mn=Math.min(...vals),mx=Math.max(...vals);
+  const padY=Math.max((mx-mn)*.12,1);mn=Math.max(0,mn-padY);mx+=padY;
+  const x=t=>mL+(t-t0)/Math.max(1,t1-t0)*plotW, y=v=>mT+plotH-(v-mn)/(mx-mn)*plotH;
+  c.font='12px system-ui,sans-serif';c.lineWidth=1;
+  for(let g=0;g<=4;g++){const v=mn+(mx-mn)*g/4,gy=y(v);
+    c.strokeStyle=col('--chart-grid');c.beginPath();c.moveTo(mL,gy);c.lineTo(w-mR,gy);c.stroke();
+    c.fillStyle=col('--chart-text');c.textAlign='right';c.textBaseline='middle';
+    c.fillText('$'+fmtVal(v),mL-7,gy);}
+  const ticks=timeTicks(t0,t1,plotW,narrow);
+  c.strokeStyle=col('--chart-grid');
+  ticks.forEach(t=>{c.beginPath();c.moveTo(x(t.time),mT);c.lineTo(x(t.time),mT+plotH);c.stroke();});
+  c.fillStyle=col('--chart-text');c.textBaseline='top';
+  ticks.forEach((t,i)=>{const tx=x(t.time);
+    if(narrow){c.save();c.translate(tx,h-mB+8);c.rotate(-Math.PI/6);c.textAlign='center';c.fillText(t.label,0,0);c.restore();}
+    else{c.textAlign=i===0?'left':i===ticks.length-1?'right':'center';c.fillText(t.label,tx,h-mB+8);}});
+  // Shade premium gap over the overlap of the two series (linear between
+  // published points; no points are invented in the table/data).
+  const o0=Math.max(spot[0].time,contract[0].time),o1=Math.min(spot[spot.length-1].time,contract[contract.length-1].time);
+  if(o1>o0){const ts=[...new Set([o0,o1,...all.map(p=>p.time).filter(t=>t>o0&&t<o1)])].sort((a,b)=>a-b);
+    c.fillStyle=col('--premium-fill');c.beginPath();
+    ts.forEach((t,i)=>i?c.lineTo(x(t),y(interpAt(spot,t))):c.moveTo(x(t),y(interpAt(spot,t))));
+    [...ts].reverse().forEach(t=>c.lineTo(x(t),y(interpAt(contract,t))));
+    c.closePath();c.fill();}
+  const drawSeries=(pts,color)=>{c.strokeStyle=color;c.fillStyle=color;c.lineWidth=2.5;c.lineJoin='round';
+    c.beginPath();pts.forEach((p,i)=>i?c.lineTo(x(p.time),y(p.value)):c.moveTo(x(p.time),y(p.value)));c.stroke();
+    pts.forEach(p=>{c.beginPath();c.arc(x(p.time),y(p.value),3,0,7);c.fill();});
+    const last=pts[pts.length-1];c.fillStyle=col('--chart-text');c.textAlign='right';c.textBaseline='bottom';
+    c.fillText('$'+fmtVal(last.value),Math.min(x(last.time)+4,w-mR),y(last.value)-7);};
+  drawSeries(contract,col('--contract-line'));
+  drawSeries(spot,col('--chart-line'));
+  c.fillStyle=col('--chart-text');c.textAlign='left';c.textBaseline='alphabetic';
+  c.fillText(unit,mL,13);
+}
+const spreadPairs=(()=>{
+  const by={};
+  O.filter(x=>x.value!=null&&(x.kind=='spot'||x.kind=='contract')).forEach(x=>{
+    const k=x.item+'|'+x.unit;by[k]=by[k]||{item:x.item,unit:x.unit,spot:[],contract:[]};
+    const pp=parsePeriod(x.period);
+    if(Number.isFinite(pp.time))by[k][x.kind].push({...x,time:pp.time});});
+  return Object.values(by).filter(v=>v.spot.length&&v.contract.length)
+    .map(v=>{v.spot.sort((a,b)=>a.time-b.time);v.contract.sort((a,b)=>a.time-b.time);return v;})
+    .sort((a,b)=>a.item.localeCompare(b.item));
+})();
+document.getElementById('spreads').innerHTML=spreadPairs.map((v,i)=>{
+  const s=v.spot[v.spot.length-1],ct=v.contract[v.contract.length-1];
+  const p=(s.value/ct.value-1)*100;
+  return `<div class="spread-card"><div class="spread-head"><b>${v.item}</b><div class="spread-premium ${p>=0?'up':'down'}">${p>=0?'+':''}${p.toFixed(1)}%</div></div>`
+   +`<div class="spread-legend"><span><i class="swatch"></i>Spot $${s.value} (${s.period})</span>`
+   +`<span><i class="swatch contract"></i>Contract $${ct.value} (${ct.period})</span>`
+   +`<span><i class="swatch premium"></i>Premium gap</span></div>`
+   +`<canvas id="spread-${i}" role="img" aria-label="Spot and contract prices for ${v.item} on the same USD axis, latest premium ${p.toFixed(1)} percent"></canvas></div>`;
+}).join('')||'No matched pairs';
+function drawSpreads(){spreadPairs.forEach((v,i)=>{
+  const cv=document.getElementById('spread-'+i);if(cv)dualLine(cv,v.spot,v.contract,v.unit);});}
+
 let chartRange='1Y'; // default: show a full year, even if data starts later
 const snapshotTime=parsePeriod(d.snapshotDate).time;
 const allTimes=O.map(x=>parsePeriod(x.period).time).filter(Number.isFinite);
@@ -201,7 +269,7 @@ let q=O.filter(x=>x.kind=='forecast_qoq')
   .map(x=>({label:shortLabel(x.period),group:shortLabel(x.period),
             value:x.chg??((x.lo+(x.hi??x.lo))/2),sort:parsePeriod(x.period).sort}))
   .sort((a,b)=>a.sort-b.sort);
-window.__redrawCharts=()=>{draw();line(document.getElementById('qoq'),q,'Contract QoQ % (range midpoint)',true);};
+window.__redrawCharts=()=>{drawSpreads();draw();line(document.getElementById('qoq'),q,'Contract QoQ % (range midpoint)',true);};
 window.__redrawCharts();
 let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);
   resizeTimer=setTimeout(window.__redrawCharts,120);});
