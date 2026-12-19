@@ -42,3 +42,4 @@ a{color:var(--link)}
 .up{color:var(--up)}
 .down{color:var(--down)}
 small,footer{color:var(--muted)}
+.range-toggle{display:inline-flex;gap:2px;vertical-align:middle;margin:4px 0}.range-toggle button{margin:0;padding:6px 12px;border-radius:999px}.range-toggle button.active{background:var(--active-bg);color:var(--active-text);border-color:var(--active-bg);font-weight:600}
