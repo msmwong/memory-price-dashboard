@@ -1,10 +1,43 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Memory Price Dashboard</title><script>(function(){try{var t=localStorage.getItem('memory-price-dashboard-theme');if(t!=='light'&&t!=='dark'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}document.documentElement.dataset.theme=t;}catch(e){document.documentElement.dataset.theme='dark';}})();</script><link rel="stylesheet" href="assets/styles.css"></head><body>
-<header><div class="header-row"><h1>Memory Price Dashboard</h1><button id="theme-toggle" type="button" aria-label="Toggle light mode" aria-pressed="false">☀ Light</button></div><p>Spot vs contract prices across DDR5, DDR4, server RDIMM, LPDDR, NAND/SSD and HBM.</p><p class="note">Static GitHub snapshot · 19 Dec 2026 · The Muse version refreshes daily; this page syncs daily.</p></header>
+<header><div class="header-row"><h1>Memory Price Dashboard</h1><button id="theme-toggle" type="button" aria-label="Toggle light mode" aria-pressed="false">☀ Light</button></div><p>Spot vs contract prices across DDR5, DDR4, server RDIMM, LPDDR, NAND/SSD and HBM.</p><p class="note">Static GitHub snapshot · 20 Dec 2026 · The Muse version refreshes daily; this page syncs daily.</p>
+<nav class="tabs" role="tablist" aria-label="Dashboard sections">
+<button type="button" role="tab" data-tab="overview" class="active" aria-selected="true">Overview</button>
+<button type="button" role="tab" data-tab="spreads" aria-selected="false">Spot vs Contract</button>
+<button type="button" role="tab" data-tab="charts" aria-selected="false">Charts &amp; QoQ</button>
+<button type="button" role="tab" data-tab="quotes" aria-selected="false">Quotes <span id="quotes-count"></span></button>
+<button type="button" role="tab" data-tab="makers" aria-selected="false">Makers &amp; Methodology</button>
+</nav></header>
 <main>
+<div class="tab-panel" data-panel="overview">
 <section class="signal"><h2>Cycle signal</h2><div id="signal"></div><p>Spot prices lead contract prices: sustained spot weakness with still-rising contracts is a classic late-cycle divergence. Exact RDIMM/HBM contract levels are paywalled in public sources and are labelled as gaps/estimates, not filled in.</p></section>
-<section><h2>Spot premium over contract</h2><p class="chart-note">Spot and contract prices on the same USD axis per chip; shaded area is the gap between them.</p><div id="spreads" class="spreads-grid"></div></section>
+<section><div class="section-head"><h2>Since last refresh — latest changes</h2><button id="copy-summary" type="button">Copy summary</button></div>
+<p class="chart-note">Benchmark moves are latest vs previous comparable quote in this snapshot; premium pp change holds the contract leg at its latest published level. Prior-quote and 7-day moves are shown separately.</p>
+<div id="diff" class="diff-grid"></div><p class="chart-note" id="copy-status" role="status"></p></section>
+<section><h2>Fixed-basket change (spot)</h2><p class="chart-note" id="basket-method"></p><div id="basket" class="basket-grid"></div></section>
+<section><h2>Market breadth &amp; heatmap</h2><div id="breadth"></div><div id="heatmap" class="tablewrap"></div>
+<p class="chart-note">Heatmap cells are the median move of comparable spot series in each category (QoQ column: median latest contract-QoQ forecast midpoint). Click a category to filter Quotes.</p></section>
+<section><h2>Spot-momentum drivers</h2><div id="drivers"></div></section>
+<section><h2>Relative prices</h2><div id="relative" class="grid"></div></section>
+<section><h2>Freshness &amp; collection status</h2><div id="freshness"></div></section>
+</div>
+<div class="tab-panel" data-panel="spreads" hidden>
+<section><h2>Spot premium over contract</h2><p class="chart-note">Spot and contract prices on the same USD axis per chip; shaded area is the gap between them. Premium uses the latest spot and latest contract points — both dates are shown, they are not always the same month.</p><div id="spreads" class="spreads-grid"></div></section>
+</div>
+<div class="tab-panel" data-panel="charts" hidden>
+<section><h2>Charts</h2><label>Series <select id="series"></select></label> <span class="range-toggle" role="group" aria-label="Chart time range"><button type="button" data-range="3M">3M</button><button type="button" data-range="6M">6M</button><button type="button" data-range="1Y" class="active" aria-pressed="true">1Y</button><button type="button" data-range="All">All</button></span><canvas id="chart" role="img" aria-label="Line chart of the selected price series over the selected time range, one year by default"></canvas><p class="chart-note" id="chart-range-note">Showing 1 year. Blank stretches mean no sourced data for that period — not a price of zero.</p><h3>Contract QoQ change (%, midpoint of range)</h3><canvas id="qoq" role="img" aria-label="Contract quarter-on-quarter change by quarter; each dot is one item forecast"></canvas><p class="chart-note">Each dot is one item’s latest forecast vintage for that quarter (midpoint of its range) — see Forecast revisions in Quotes for superseded vintages.</p></section>
+</div>
+<div class="tab-panel" data-panel="quotes" hidden>
+<section><div class="section-head"><h2>Sourced observations</h2><button id="csv-export" type="button">⬇ CSV</button></div>
+<div id="filters"></div>
+<div class="range-toggle" role="group" aria-label="Observation view"><button type="button" id="view-all" class="active" aria-pressed="true">All observations</button><button type="button" id="view-latest" aria-pressed="false">Latest per series</button></div>
+<p class="chart-note" id="rows-note"></p>
+<div class="tablewrap"><table><thead><tr><th>Category</th><th>Item</th><th>Kind</th><th>Period</th><th>Value</th><th>Change</th><th>Basis</th><th>Note</th><th>Source</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+<section><h2>Forecast revisions</h2><p class="chart-note">One row per item + quarter: latest published vintage, with earlier vintages counted, not deleted. Exact duplicate rows are collapsed in the table above.</p><div id="revisions" class="tablewrap"></div></section>
+</div>
+<div class="tab-panel" data-panel="makers" hidden>
 <section><h2>Maker context</h2><div id="equities" class="grid"></div></section>
-<section><h2>Charts</h2><label>Series <select id="series"></select></label> <span class="range-toggle" role="group" aria-label="Chart time range"><button type="button" data-range="3M">3M</button><button type="button" data-range="6M">6M</button><button type="button" data-range="1Y" class="active" aria-pressed="true">1Y</button><button type="button" data-range="All">All</button></span><canvas id="chart" role="img" aria-label="Line chart of the selected price series over the selected time range, one year by default"></canvas><p class="chart-note" id="chart-range-note">Showing 1 year. Blank stretches mean no sourced data for that period — not a price of zero.</p><h3>Contract QoQ change (% , midpoint of range)</h3><canvas id="qoq" role="img" aria-label="Contract quarter-on-quarter change by quarter; each dot is one item forecast"></canvas><p class="chart-note">Each dot is one item’s forecast for that quarter (midpoint of its range) — see the table below for which item.</p></section>
-<section><h2>Sourced observations</h2><div id="filters"></div><div class="tablewrap"><table><thead><tr><th>Category</th><th>Item</th><th>Kind</th><th>Period</th><th>Value</th><th>Change</th><th>Basis</th><th>Note</th><th>Source</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+<section><h2>What isn’t public</h2><p>Exact server RDIMM and HBM contract levels sit behind paywalled sources (TrendForce/DRAMeXchange detail). This dashboard labels those as estimates or gaps rather than filling them in. China wholesale / CXMT module pricing is not included yet — it will only be added from a verified, repeatable source, labelled separately in CNY.</p></section>
+<section><h2>Methodology</h2><div id="methodology"></div></section>
+</div>
 </main><footer>Sources linked per row. Forecasts/estimates labelled. Not investment advice.</footer>
 <script src="assets/app.js"></script></body></html>

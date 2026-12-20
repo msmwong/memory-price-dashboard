@@ -9,11 +9,63 @@ fetch('data/data.json').then(r=>r.json()).then(d=>{
 const O=d.observations.map(a=>({cat:a[0],item:a[1],kind:a[2],period:a[3],value:a[4],unit:a[5],chg:a[6],lo:a[7],hi:a[8],basis:a[9],note:a[10],src:a[11],sdate:a[12],url:a[13]}));
 document.getElementById('signal').innerHTML=`<div class="big">${d.signal}</div><p>${O.length} observations · snapshot ${d.snapshotDate}</p>`;
 document.getElementById('equities').innerHTML=d.equities.map(e=>`<div class="card"><b>${e.symbol}</b> ${e.name}<div class="big">${e.currency} ${e.price.toLocaleString()}</div><span class="${e.changePct>=0?'down':'up'}">${e.changePct.toFixed(2)}%</span> · 52w ${e.week52Low.toLocaleString()}–${e.week52High.toLocaleString()}<br><small>${e.asOf}</small></div>`).join('');
-const cats=['All',...new Set(O.map(x=>x.cat))];let cur='All';
-function render(){document.getElementById('rows').innerHTML=O.filter(x=>cur=='All'||x.cat==cur).map(x=>`<tr><td>${x.cat}</td><td>${x.item}</td><td>${x.kind}</td><td>${x.period}</td><td>${x.value==null?(x.lo!=null?x.lo+'–'+(x.hi??'')+' % QoQ':'—'):'$'+x.value+' '+x.unit}</td><td>${x.chg==null?'':x.chg+'%'}</td><td>${x.basis}</td><td>${x.note}</td><td><a href="${x.url}" target="_blank" rel="noopener">${x.src}</a><br>${x.sdate}</td></tr>`).join('');
-document.querySelectorAll('#filters button').forEach(b=>b.classList.toggle('active',b.textContent==cur));}
-document.getElementById('filters').innerHTML=cats.map(c=>`<button onclick="setCat('${c.replace(/'/g,"\\'")}')">${c}</button>`).join('');
-window.setCat=c=>{cur=c;render()};render();
+const cats=['All',...new Set(O.map(x=>x.cat))];let cur='All',viewLatest=false;
+const KIND_LABEL={spot:'Spot',contract:'Contract',forecast_qoq:'Contract QoQ forecast',retail:'Retail'};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Source-date parsing for freshness ("18 Dec 2026", "Dec 2026", "2026").
+const MONTHS0={Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
+function parseLooseDate(str){
+  let m=String(str).match(/(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{4})/);
+  if(m)return Date.UTC(+m[3],MONTHS0[m[2]],+m[1]);
+  m=String(str).match(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{4})/);
+  if(m)return Date.UTC(+m[2],MONTHS0[m[1]],1);
+  m=String(str).match(/^(\d{4})$/); if(m)return Date.UTC(+m[1],0,1);
+  return NaN;
+}
+const snapshotMs=parseLooseDate(d.snapshotDate);
+const DAY=864e5;
+O.forEach(x=>{x.srcMs=parseLooseDate(x.sdate);
+  x.staleDays=Number.isFinite(x.srcMs)&&Number.isFinite(snapshotMs)?Math.round((snapshotMs-x.srcMs)/DAY):null;});
+const staleBadge=x=>x.staleDays!=null&&x.staleDays>60
+  ?` <span class="badge stale" title="Source dated ${esc(x.sdate)}">stale ${x.staleDays}d</span>`:'';
+function fmtObsValue(x){
+  if(x.value!=null)return '$'+x.value+' '+esc(x.unit);
+  if(x.lo!=null)return x.lo+(x.hi!=null&&x.hi!==x.lo?'–'+x.hi:'')+'% QoQ';
+  return '—';
+}
+function displayRows(){
+  let rows=O.filter(x=>cur=='All'||x.cat==cur);
+  if(viewLatest){
+    const best={};
+    rows.forEach(x=>{const k=[x.cat,x.item,x.kind,x.unit].join('|');
+      const t=parseLooseDate(x.period);
+      if(!best[k]||(Number.isFinite(t)&&t>best[k]._t))best[k]={...x,_t:Number.isFinite(t)?t:-Infinity};});
+    rows=Object.values(best);
+  }
+  // Collapse exact duplicates in display only; data itself is untouched.
+  const seen=new Map();
+  rows.forEach(x=>{const k=JSON.stringify([x.cat,x.item,x.kind,x.period,x.value,x.unit,x.lo,x.hi]);
+    if(seen.has(k))seen.get(k)._dup=(seen.get(k)._dup||1)+1;else seen.set(k,{...x});});
+  return[...seen.values()];
+}
+function render(){
+  const rows=displayRows();
+  document.getElementById('rows').innerHTML=rows.map(x=>`<tr><td>${esc(x.cat)}</td><td>${esc(x.item)}${x._dup?` <span class="badge">×${x._dup} identical</span>`:''}</td><td>${esc(KIND_LABEL[x.kind]||x.kind)}</td><td>${esc(x.period)}</td><td>${fmtObsValue(x)}</td><td>${x.chg==null?'':(x.chg>0?'+':'')+x.chg+'%'}</td><td>${esc(x.basis)}${staleBadge(x)}</td><td>${esc(x.note)}</td><td><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.src)}</a><br>${esc(x.sdate)}</td></tr>`).join('');
+  const note=document.getElementById('rows-note');
+  if(note)note.textContent=`Showing ${rows.length} row${rows.length===1?'':'s'}`
+    +(viewLatest?' (latest per series)':' (all observations, exact duplicates collapsed)')
+    +(cur!=='All'?` in ${cur}`:'')+`. ${O.length} observations stored in total.`;
+  document.querySelectorAll('#filters button').forEach(b=>b.classList.toggle('active',b.textContent==cur));}
+document.getElementById('filters').innerHTML=cats.map(c=>`<button onclick="setCat('${c.replace(/'/g,"\\'")}')">${esc(c)}</button>`).join('');
+window.setCat=c=>{cur=c;render()};
+const vAll=document.getElementById('view-all'),vLatest=document.getElementById('view-latest');
+function setView(latest){viewLatest=latest;
+  [[vAll,!latest],[vLatest,latest]].forEach(([b,on])=>{if(b){b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));}});
+  render();}
+if(vAll)vAll.onclick=()=>setView(false);
+if(vLatest)vLatest.onclick=()=>setView(true);
+render();
+const qc=document.getElementById('quotes-count');if(qc)qc.textContent=O.length;
 // series chart
 const series=[...new Set(O.filter(x=>x.value!=null).map(x=>x.item+' · '+x.kind))];
 const sel=document.getElementById('series');sel.innerHTML=series.map(s=>`<option>${s}</option>`).join('');
@@ -36,6 +88,309 @@ function parsePeriod(period){
   return{sort:0,time:NaN,label:String(period)};
 }
 const shortLabel=period=>parsePeriod(period).label;
+
+// ================= Phase 1: change-reporting layer =================
+// Everything below is computed deterministically from the observations
+// already in data.json. No prices are invented or interpolated as data;
+// where history is too sparse the UI says "insufficient history".
+const pct=(a,b)=>(a/b-1)*100;
+const fmtPct=(v,dp=2)=>(v==null||!Number.isFinite(v))?'—':(v>0?'+':'')+v.toFixed(dp)+'%';
+const fmtPp=v=>(v==null||!Number.isFinite(v))?'—':(v>0?'+':'')+v.toFixed(2)+' pp';
+const dirCls=v=>v>0.005?'up':v<-0.005?'down':'';
+const median=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;
+  return s.length%2?s[m]:(s[m-1]+s[m])/2;};
+const mean=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:null;
+const fmtDateMs=t=>{const dt=new Date(t);
+  return dt.getUTCDate()+' '+MONTH_NAMES[dt.getUTCMonth()]+' '+dt.getUTCFullYear();};
+
+// Time-stamped priced series keyed by item+kind+unit.
+const seriesMap=new Map();
+O.filter(x=>x.value!=null).forEach(x=>{
+  const pp=parsePeriod(x.period);if(!Number.isFinite(pp.time))return;
+  const k=[x.item,x.kind,x.unit].join('|');
+  if(!seriesMap.has(k))seriesMap.set(k,{cat:x.cat,item:x.item,kind:x.kind,unit:x.unit,pts:[]});
+  seriesMap.get(k).pts.push({...x,time:pp.time});
+});
+seriesMap.forEach(s=>s.pts.sort((a,b)=>a.time-b.time));
+const spotSeries=[...seriesMap.values()].filter(s=>s.kind==='spot');
+const latestPt=s=>s.pts[s.pts.length-1];
+const prevPt=s=>s.pts.length>1?s.pts[s.pts.length-2]:null;
+// Move over a horizon: latest point vs last point on/before
+// (latest - horizon). Rejected when that prior point is more than
+// horizon+10 days before the latest, so a stale anchor is never
+// dressed up as a 7/14/30-day move. Actual dates are always shown.
+function horizonMove(s,days){
+  const last=latestPt(s),target=last.time-days*DAY;
+  let prior=null;
+  for(const p of s.pts)if(p.time<=target)prior=p;
+  if(!prior||(last.time-prior.time)/DAY>days+10)return null;
+  const n=s.pts.filter(p=>p.time>=prior.time&&p.time<=last.time).length;
+  return{value:pct(last.value,prior.value),from:prior,to:last,n,
+         spanDays:Math.round((last.time-prior.time)/DAY)};
+}
+const latestMove=s=>{const p=prevPt(s),l=latestPt(s);
+  return p?{value:pct(l.value,p.value),from:p,to:l}:null;};
+const BENCHMARKS=[
+  {label:'DDR5 16Gb spot',match:s=>s.item.startsWith('DDR5 16Gb (')&&s.kind==='spot'},
+  {label:'DDR4 16Gb spot',match:s=>s.item.startsWith('DDR4 16Gb (')&&s.kind==='spot'},
+  {label:'DDR4 8Gb spot',match:s=>s.item.startsWith('DDR4 8Gb (')&&s.kind==='spot'},
+  {label:'512Gb TLC wafer spot',match:s=>s.item==='512Gb TLC wafer'&&s.kind==='spot'},
+];
+const benchSeries=BENCHMARKS.map(b=>({...b,s:spotSeries.find(b.match)})).filter(b=>b.s);
+// Matched spot/contract pairs (same item+unit) for premium math.
+function premiumPair(itemPrefix){
+  const spot=spotSeries.find(s=>s.item.startsWith(itemPrefix));
+  const contract=[...seriesMap.values()].find(s=>s.kind==='contract'&&spot&&s.item===spot.item&&s.unit===spot.unit);
+  if(!spot||!contract)return null;
+  const ct=latestPt(contract),sNow=latestPt(spot),sPrev=prevPt(spot);
+  const now=pct(sNow.value,ct.value);
+  const before=sPrev?pct(sPrev.value,ct.value):null;
+  return{item:spot.item,unit:spot.unit,spot:sNow,spotPrev:sPrev,contract:ct,
+         now,ppChange:before==null?null:now-before};
+}
+const premiums=['DDR5 16Gb (','DDR4 16Gb (','DDR4 8Gb ('].map(premiumPair).filter(Boolean);
+
+// Forecast vintages grouped by item+quarter (latest wins in display).
+const fcGroups=new Map();
+O.filter(x=>x.kind==='forecast_qoq').forEach(x=>{
+  const k=x.item+'|'+x.period;
+  if(!fcGroups.has(k))fcGroups.set(k,[]);
+  fcGroups.get(k).push(x);
+});
+fcGroups.forEach(v=>v.sort((a,b)=>(a.srcMs||0)-(b.srcMs||0)));
+const fcMid=x=>x.chg??(x.lo!=null?(x.lo+(x.hi??x.lo))/2:null);
+const revisionNotes=O.filter(x=>/cut from|revised|maintained/i.test(x.note||''))
+  .sort((a,b)=>(b.srcMs||0)-(a.srcMs||0)).slice(0,4);
+
+// Coverage / freshness aggregates (honest counts, not just stored rows).
+const latestPerSeries=[...seriesMap.values()].map(s=>latestPt(s));
+const comparableSpot=spotSeries.filter(s=>s.pts.length>1);
+const latestObsByKey=new Map();
+O.forEach(x=>{const k=[x.cat,x.item,x.kind,x.unit].join('|');
+  if(!latestObsByKey.has(k)||(x.srcMs||0)>(latestObsByKey.get(k).srcMs||0))latestObsByKey.set(k,x);});
+const staleLatest=[...latestObsByKey.values()].filter(x=>x.staleDays!=null&&x.staleDays>60);
+const freshLatest=latestPerSeries.filter(x=>x.staleDays!=null&&x.staleDays<=30);
+const recentObs=O.filter(x=>x.staleDays!=null&&x.staleDays<=7);
+
+// ---- 1. Since-last-refresh diff strip + copy summary ----
+const summaryLines=[];
+(function renderDiff(){
+  const el=document.getElementById('diff');if(!el)return;
+  const benchHtml=benchSeries.map(b=>{
+    const m=latestMove(b.s),h7=horizonMove(b.s,7),l=latestPt(b.s);
+    summaryLines.push(`${b.label}: $${l.value} (${l.period}), ${m?fmtPct(m.value)+' vs '+m.from.period:'no prior quote'}`
+      +(h7?`, 7D ${fmtPct(h7.value)} (${h7.from.period} → ${h7.to.period})`:''));
+    return `<div class="diff-row"><span class="diff-label">${esc(b.label)}</span>`
+      +`<span><b>$${l.value}</b> <small>${esc(l.period)}</small> · `
+      +(m?`<span class="${dirCls(m.value)}">${fmtPct(m.value)}</span> <small>vs ${esc(m.from.period)}</small>`:'no prior quote')
+      +(h7?` · 7D <span class="${dirCls(h7.value)}">${fmtPct(h7.value)}</span>`:' · 7D —')
+      +`</span></div>`;
+  }).join('');
+  const premHtml=premiums.map(p=>{
+    summaryLines.push(`${p.item} spot premium ${fmtPct(p.now,1)} (spot $${p.spot.value} ${p.spot.period} vs contract $${p.contract.value} ${p.contract.period}; ${fmtPp(p.ppChange)} since previous spot quote, contract held)`);
+    return `<div class="diff-row"><span class="diff-label">Premium · ${esc(p.item.replace(/ \(.*$/,''))}</span>`
+      +`<span><span class="${dirCls(p.now)}"><b>${fmtPct(p.now,1)}</b></span> `
+      +`<small>spot ${esc(p.spot.period)} vs contract ${esc(p.contract.period)}</small> · ${fmtPp(p.ppChange)} <small>since prev spot</small></span></div>`;
+  }).join('');
+  const revHtml=revisionNotes.length?revisionNotes.map(x=>{
+    summaryLines.push(`Forecast: ${x.item} ${x.period} ${fmtObsValue(x)} — ${x.note} (${x.src}, ${x.sdate})`);
+    return `<div class="diff-row"><span class="diff-label">Forecast revision</span><span>${esc(x.item)} ${esc(x.period)} <b>${fmtObsValue(x)}</b> — ${esc(x.note)} <small>(${esc(x.sdate)})</small></span></div>`;
+  }).join(''):'<div class="diff-row"><span class="diff-label">Forecast revisions</span><span>None recorded in this snapshot</span></div>';
+  summaryLines.push(`${recentObs.length} observations source-dated within 7 days of snapshot; ${staleLatest.length} latest-per-series items stale (>60d source age)${staleLatest.length?': '+staleLatest.map(x=>x.item).join(', '):''}.`);
+  const churnHtml=`<div class="diff-row"><span class="diff-label">New / stale</span><span>`
+    +`${recentObs.length} observations source-dated within 7 days · `
+    +`${staleLatest.length} latest series stale (&gt;60d)`
+    +(staleLatest.length?`: ${staleLatest.map(x=>esc(x.item)+' ('+x.staleDays+'d)').join(', ')}`:'')
+    +`</span></div>`;
+  el.innerHTML=`<div class="diff-card"><h3>Benchmarks</h3>${benchHtml}</div>`
+    +`<div class="diff-card"><h3>Spot premium</h3>${premHtml||'<p>No matched pairs</p>'}</div>`
+    +`<div class="diff-card"><h3>Forecasts &amp; churn</h3>${revHtml}${churnHtml}</div>`;
+  const btn=document.getElementById('copy-summary'),status=document.getElementById('copy-status');
+  if(btn)btn.onclick=async()=>{
+    const text=`Memory Price Dashboard — ${d.snapshotDate}\nSignal: ${d.signal}\n`+summaryLines.join('\n');
+    try{await navigator.clipboard.writeText(text);
+      if(status)status.textContent='Summary copied.';}
+    catch(e){const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);
+      ta.select();try{document.execCommand('copy');if(status)status.textContent='Summary copied.';}
+      catch(_){if(status)status.textContent='Copy failed — select the diff text manually.';}
+      ta.remove();}
+  };
+})();
+
+// ---- 2. Fixed-basket cards with sparklines ----
+(function renderBasket(){
+  const el=document.getElementById('basket');if(!el)return;
+  const method=document.getElementById('basket-method');
+  if(method)method.textContent='Each card is one fixed benchmark series (no re-weighting as items come and go). '
+    +'Horizon move = latest point vs last point on/before latest − horizon; rejected if that anchor is >horizon+10 days old. '
+    +'Actual date range, span and point count are shown; sparse series say “insufficient history”.';
+  el.innerHTML=benchSeries.map(b=>{
+    const s=b.s,l=latestPt(s);
+    const pts=s.pts.slice(-14);
+    const vals=pts.map(p=>p.value),mn=Math.min(...vals),mx=Math.max(...vals),rg=(mx-mn)||1;
+    const W=220,H=44;
+    const line=pts.map((p,i)=>`${(i/(pts.length-1||1)*W).toFixed(1)},${(H-4-(p.value-mn)/rg*(H-8)).toFixed(1)}`).join(' ');
+    const horizons=[7,14,30].map(days=>{
+      const h=horizonMove(s,days);
+      return `<div class="basket-h"><span>${days}D</span>`
+        +(h?`<b class="${dirCls(h.value)}">${fmtPct(h.value)}</b><small>${esc(h.from.period)} → ${esc(h.to.period)} · ${h.spanDays}d span · n=${h.n}</small>`
+           :`<b>—</b><small>insufficient history</small>`)
+        +`</div>`;
+    }).join('');
+    return `<div class="card basket-card"><div class="basket-head"><b>${esc(b.label)}</b>`
+      +`<span class="basket-price">$${l.value}</span></div>`
+      +`<small>${esc(s.item)} · ${esc(s.unit)} · latest ${esc(l.period)} · ${s.pts.length} points</small>`
+      +`<svg class="spark" viewBox="0 0 ${W} ${H}" role="img" aria-label="Sparkline of last ${pts.length} points for ${esc(b.label)}" preserveAspectRatio="none"><polyline points="${line}" fill="none" stroke="currentColor" stroke-width="2"/></svg>`
+      +`<div class="basket-horizons">${horizons}</div></div>`;
+  }).join('');
+})();
+
+// ---- 3. Breadth bar + category × horizon heatmap ----
+const breadthMoves=comparableSpot.map(s=>({s,m:latestMove(s)})).filter(x=>x.m);
+(function renderBreadth(){
+  const el=document.getElementById('breadth');if(!el)return;
+  const up=breadthMoves.filter(x=>x.m.value>0.005).length;
+  const down=breadthMoves.filter(x=>x.m.value<-0.005).length;
+  const flat=breadthMoves.length-up-down;
+  const excluded=spotSeries.length-breadthMoves.length;
+  const total=spotSeries.length||1;
+  const seg=(n,cls,label)=>n?`<span class="breadth-seg ${cls}" style="width:${(n/total*100).toFixed(1)}%" title="${label}: ${n}"></span>`:'';
+  el.innerHTML=`<p><b>Spot breadth, latest vs previous comparable quote:</b> `
+    +`${breadthMoves.length} compared · ${up} up / ${flat} flat / ${down} down · ${excluded} excluded (single-point series, no prior quote)</p>`
+    +`<div class="breadth-bar" role="img" aria-label="Breadth: ${down} down, ${flat} flat, ${up} up, ${excluded} excluded of ${total} spot series">`
+    +seg(down,'seg-down','Down')+seg(flat,'seg-flat','Flat')+seg(up,'seg-up','Up')+seg(excluded,'seg-excluded','Excluded')
+    +`</div><p class="chart-note"><span class="legend-dot seg-down"></span>Down ${down} · <span class="legend-dot seg-flat"></span>Flat ${flat} · <span class="legend-dot seg-up"></span>Up ${up} · <span class="legend-dot seg-excluded"></span>Excluded ${excluded}</p>`;
+  const heat=document.getElementById('heatmap');if(!heat)return;
+  const horizons=[['Latest',s=>latestMove(s)?.value],['7D',s=>horizonMove(s,7)?.value],['30D',s=>horizonMove(s,30)?.value]];
+  const cell=v=>v==null?'<td class="heat-na">—</td>'
+    :`<td class="heat ${v>0.005?'heat-up':v<-0.005?'heat-down':''}">${fmtPct(v,1)}</td>`;
+  const rowsHtml=cats.slice(1).map(cat=>{
+    const inCat=spotSeries.filter(s=>s.cat===cat);
+    const cells=horizons.map(([,fn])=>cell(median(inCat.map(fn).filter(v=>v!=null)))).join('');
+    // QoQ: median latest-vintage forecast midpoint for quarters >= snapshot quarter-ish (4Q26 onward by period sort)
+    const qoqVals=[...fcGroups.entries()]
+      .filter(([k,v])=>v[v.length-1].cat===cat&&parsePeriod(v[v.length-1].period).sort>=parsePeriod('4Q26').sort)
+      .map(([,v])=>fcMid(v[v.length-1])).filter(v=>v!=null);
+    return `<tr><td><button type="button" class="heat-cat" data-cat="${esc(cat)}">${esc(cat)}</button></td>${cells}${cell(median(qoqVals))}<td>${inCat.length} spot series</td></tr>`;
+  }).join('');
+  heat.innerHTML=`<table class="heat-table"><thead><tr><th>Category</th><th>Latest</th><th>7D</th><th>30D</th><th>QoQ fcst</th><th>Coverage</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
+  heat.querySelectorAll('.heat-cat').forEach(b=>b.onclick=()=>{setCat(b.dataset.cat);activateTab('quotes');});
+})();
+
+// ---- 4. Spot-momentum drivers ----
+(function renderDrivers(){
+  const el=document.getElementById('drivers');if(!el)return;
+  const moves=breadthMoves.map(x=>({item:x.s.item,cat:x.s.cat,value:x.m.value,from:x.m.from.period,to:x.m.to.period}))
+    .sort((a,b)=>a.value-b.value);
+  if(!moves.length){el.innerHTML='<p>No comparable spot series.</p>';return;}
+  const vals=moves.map(m=>m.value);
+  const biggest=[...moves].sort((a,b)=>Math.abs(b.value)-Math.abs(a.value))[0];
+  const loo=vals.filter(v=>v!==biggest.value);
+  el.innerHTML=`<p>Latest-move momentum across ${moves.length} comparable spot series: `
+    +`median <b class="${dirCls(median(vals))}">${fmtPct(median(vals))}</b> · mean <b class="${dirCls(mean(vals))}">${fmtPct(mean(vals))}</b>. `
+    +`Leave-one-out (excluding largest mover, ${esc(biggest.item)} ${fmtPct(biggest.value)}): `
+    +`median ${fmtPct(median(loo))} · mean ${fmtPct(mean(loo))}.</p>`
+    +`<ol class="drivers-list">`+moves.map(m=>
+      `<li><span class="${dirCls(m.value)}"><b>${fmtPct(m.value)}</b></span> ${esc(m.item)} <small>${esc(m.cat)} · ${esc(m.from)} → ${esc(m.to)}</small></li>`).join('')
+    +`</ol><p class="chart-note">Moves use each series’ own previous quote, so spans differ by series — dates shown per row. `
+    +(Math.abs(mean(vals)-mean(loo))>1?'Mean is sensitive to the largest mover; median is the steadier headline.':'Median and mean agree closely; no single series dominates.')
+    +`</p>`;
+})();
+
+// ---- 5. Relative-price panel ----
+(function renderRelative(){
+  const el=document.getElementById('relative');if(!el)return;
+  const cards=[];
+  premiums.forEach(p=>{
+    cards.push(`<div class="card"><b>Premium · ${esc(p.item.replace(/ \(.*$/,''))}</b>`
+      +`<div class="big ${dirCls(p.now)}">${fmtPct(p.now,1)}</div>`
+      +`Spot $${p.spot.value} (${esc(p.spot.period)}) vs contract $${p.contract.value} (${esc(p.contract.period)})`
+      +`<br>${fmtPp(p.ppChange)} since previous spot quote (contract held at latest published level)</div>`);
+  });
+  const perGb=(prefix,kind,gb)=>{const s=[...seriesMap.values()].find(x=>x.item.startsWith(prefix)&&x.kind===kind);
+    if(!s)return null;const l=latestPt(s);return{usdGb:l.value/gb,period:l.period,value:l.value};};
+  const d5=perGb('DDR5 16Gb (','spot',2),d4=perGb('DDR4 16Gb (','spot',2),d48=perGb('DDR4 8Gb (','spot',1);
+  if(d5&&d4)cards.push(`<div class="card"><b>DDR5 vs DDR4 spot, $/GB</b>`
+    +`<div class="big ${dirCls(pct(d5.usdGb,d4.usdGb))}">${fmtPct(pct(d5.usdGb,d4.usdGb),1)}</div>`
+    +`DDR5 16Gb $${d5.usdGb.toFixed(2)}/GB (${esc(d5.period)}) vs DDR4 16Gb $${d4.usdGb.toFixed(2)}/GB (${esc(d4.period)})`
+    +(d48?`<br>DDR4 8Gb $${d48.usdGb.toFixed(2)}/GB (${esc(d48.period)})`:'')
+    +`<br><small>Chip price ÷ capacity (16Gb = 2GB, 8Gb = 1GB).</small></div>`);
+  const hbmRows=O.filter(x=>x.cat==='HBM'&&x.unit==='USD/GB'&&x.value!=null)
+    .sort((a,b)=>(b.srcMs||0)-(a.srcMs||0));
+  const d5c=perGb('DDR5 16Gb (','contract',2);
+  if(hbmRows.length&&d5c){
+    const h=hbmRows[0];
+    cards.push(`<div class="card"><b>HBM vs conventional DRAM, $/GB</b>`
+      +`<div class="big">${fmtPct(pct(h.value,d5c.usdGb),0)}</div>`
+      +`${esc(h.item)} $${h.value}/GB (${esc(h.period)}, ${esc(h.basis)}) vs DDR5 contract $${d5c.usdGb.toFixed(2)}/GB (${esc(d5c.period)})`
+      +`<br><small>Estimate vs published contract, different dates — indicative only, not like-for-like.</small></div>`);
+  }
+  el.innerHTML=cards.join('')||'<p>No relative-price pairs in this snapshot.</p>';
+})();
+
+// ---- 6. Freshness, methodology, CSV, forecast revisions ----
+(function renderFreshness(){
+  const el=document.getElementById('freshness');if(!el)return;
+  const rowsHtml=cats.slice(1).map(cat=>{
+    const inCat=O.filter(x=>x.cat===cat);
+    const latestSrc=inCat.filter(x=>Number.isFinite(x.srcMs)).sort((a,b)=>b.srcMs-a.srcMs)[0];
+    const seriesInCat=[...seriesMap.values()].filter(s=>s.cat===cat);
+    const staleInCat=[...latestObsByKey.values()].filter(x=>x.cat===cat&&x.staleDays>60).length;
+    return `<tr><td>${esc(cat)}</td><td>${inCat.length}</td><td>${seriesInCat.length}</td>`
+      +`<td>${latestSrc?esc(latestSrc.sdate):'—'}</td>`
+      +`<td>${staleInCat?`<span class="badge stale">${staleInCat} stale</span>`:'—'}</td></tr>`;
+  }).join('');
+  el.innerHTML=`<p><b>${O.length}</b> observations stored · <b>${seriesMap.size}</b> priced series · `
+    +`<b>${comparableSpot.length}</b> spot series with a prior comparable quote · `
+    +`<b>${freshLatest.length}</b> latest series source-dated within 30 days · `
+    +`<b>${staleLatest.length}</b> stale (&gt;60 days). Snapshot ${esc(d.snapshotDate)}. `
+    +`Next refresh: Muse daily ~09:31 HKT, this GitHub page syncs daily late morning HKT.</p>`
+    +`<div class="tablewrap"><table class="heat-table"><thead><tr><th>Category</th><th>Observations</th><th>Priced series</th><th>Latest source date</th><th>Stale latest</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
+  const sig=document.getElementById('signal');
+  if(sig)sig.innerHTML+=`<p>${comparableSpot.length} comparable spot series · ${freshLatest.length} fresh latest series · ${staleLatest.length} stale latest items (flagged, not dropped)</p>`;
+  const meth=document.getElementById('methodology');
+  if(meth)meth.innerHTML=`<ul class="method-list">
+    <li><b>Sources:</b> every figure carries its source, source date, period and basis (reported / forecast / estimate) in Quotes; nothing is interpolated into the data.</li>
+    <li><b>Premium:</b> latest spot ÷ latest contract for the same chip and unit, minus 1. Both dates are shown because contract is monthly and spot is session/weekly. Premium pp change holds the contract leg fixed at its latest published level.</li>
+    <li><b>Basket &amp; horizons:</b> fixed benchmark series; horizon move uses the last point on/before latest − horizon and is rejected if that anchor is more than horizon+10 days old. Actual span and n are printed.</li>
+    <li><b>Breadth &amp; drivers:</b> latest vs previous comparable quote per spot series; single-point series are excluded and counted. Momentum headline is the median; mean and leave-one-out are shown for concentration checks.</li>
+    <li><b>Forecasts:</b> QoQ ranges plot at midpoint; only the latest vintage per item+quarter plots, earlier vintages stay in Forecast revisions and Quotes.</li>
+    <li><b>Stale:</b> source date more than 60 days before the snapshot date. Stale rows are flagged, never silently dropped.</li>
+    <li><b>Coverage honesty:</b> stored-observation count includes history and old forecasts; comparable/fresh counts above are the usable-now subset.</li>
+    <li><b>Sync:</b> Muse version refreshes daily ~09:31 HKT; this static GitHub copy syncs daily late morning. Data lives in <code>data/data.json</code>; the UI computes everything above in the browser from that file.</li>
+    </ul>`;
+  const csvBtn=document.getElementById('csv-export');
+  if(csvBtn)csvBtn.onclick=()=>{
+    const head=['category','item','kind','period','value','unit','change_pct','range_lo','range_hi','basis','note','source','source_date','url'];
+    const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+    const lines=[head.join(',')].concat(O.map(x=>[x.cat,x.item,x.kind,x.period,x.value,x.unit,x.chg,x.lo,x.hi,x.basis,x.note,x.src,x.sdate,x.url].map(q).join(',')));
+    const blob=new Blob([lines.join('\n')],{type:'text/csv'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+    a.download='memory-price-observations.csv';a.click();URL.revokeObjectURL(a.href);
+  };
+  const rev=document.getElementById('revisions');
+  if(rev){
+    const rowsHtml=[...fcGroups.values()].map(v=>{
+      const last=v[v.length-1];
+      return{last,n:v.length,sort:parsePeriod(last.period).sort};
+    }).sort((a,b)=>b.sort-a.sort||a.last.item.localeCompare(b.last.item))
+    .map(({last,n})=>`<tr><td>${esc(last.cat)}</td><td>${esc(last.item)}</td><td>${esc(last.period)}</td>`
+      +`<td>${fmtObsValue(last)}</td><td>${esc(last.basis)}${staleBadge(last)}</td>`
+      +`<td>${n>1?n+' vintages':'1 vintage'}</td><td>${esc(last.note)}</td>`
+      +`<td><a href="${esc(last.url)}" target="_blank" rel="noopener">${esc(last.src)}</a><br>${esc(last.sdate)}</td></tr>`).join('');
+    rev.innerHTML=`<table><thead><tr><th>Category</th><th>Item</th><th>Quarter</th><th>Latest vintage</th><th>Basis</th><th>Vintages</th><th>Note</th><th>Source</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
+  }
+})();
+
+// ---- Tabs (charts redraw when their panel becomes visible) ----
+function activateTab(name){
+  document.querySelectorAll('.tabs [data-tab]').forEach(b=>{
+    const on=b.dataset.tab===name;b.classList.toggle('active',on);
+    b.setAttribute('aria-selected',String(on));});
+  document.querySelectorAll('.tab-panel').forEach(p=>{p.hidden=p.dataset.panel!==name;});
+  if(window.__redrawCharts)requestAnimationFrame(window.__redrawCharts);
+}
+document.querySelectorAll('.tabs [data-tab]').forEach(b=>b.onclick=()=>activateTab(b.dataset.tab));
 
 // Pick at most `max` evenly spaced tick indices, always including the
 // first and last point, and never repeating the same label twice in a row.
@@ -265,7 +620,9 @@ document.querySelectorAll('.range-toggle button').forEach(b=>{
 // QoQ: one x slot per quarter; each dot is one item's forecast for that
 // quarter (see table for which), instead of a line zig-zagging between
 // unrelated items with a long label under every point.
-let q=O.filter(x=>x.kind=='forecast_qoq')
+const qLatest={};O.filter(x=>x.kind=='forecast_qoq').forEach(x=>{const k=x.item+'|'+x.period;
+  if(!qLatest[k]||(x.srcMs||0)>(qLatest[k].srcMs||0))qLatest[k]=x;});
+let q=Object.values(qLatest)
   .map(x=>({label:shortLabel(x.period),group:shortLabel(x.period),
             value:x.chg??((x.lo+(x.hi??x.lo))/2),sort:parsePeriod(x.period).sort}))
   .sort((a,b)=>a.sort-b.sort);

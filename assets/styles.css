@@ -55,3 +55,37 @@ small,footer{color:var(--muted)}
 .swatch.premium{height:10px;background:var(--premium-fill);border:1px solid var(--contract-line)}
 .spread-card canvas{height:260px}
 @media (max-width:560px){.spread-card canvas{height:240px}}
+
+/* Phase 1: tabs, diff, basket, breadth/heatmap, drivers, badges */
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}
+.tabs button{margin:0;padding:8px 14px;border-radius:999px}
+.tabs button.active{background:var(--active-bg);color:var(--active-text);border-color:var(--active-bg);font-weight:600}
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.section-head h2{margin:0}
+.diff-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;margin-top:10px}
+.diff-card{background:var(--card-bg);padding:14px;border-radius:10px;box-shadow:var(--shadow)}
+.diff-card h3{margin:0 0 8px}
+.diff-row{display:flex;flex-direction:column;gap:2px;padding:7px 0;border-bottom:1px solid var(--border)}
+.diff-row:last-child{border-bottom:none}
+.diff-label{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.basket-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin-top:10px}
+.basket-head{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.basket-price{font-size:22px;font-weight:700}
+.spark{display:block;width:100%;height:44px;margin:8px 0;color:var(--chart-line)}
+.basket-horizons{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.basket-h{display:flex;flex-direction:column;gap:2px}
+.basket-h span{font-size:12px;color:var(--muted)}
+.basket-h small{color:var(--muted);font-size:11px;line-height:1.35}
+.breadth-bar{display:flex;height:16px;border-radius:8px;overflow:hidden;border:1px solid var(--border);margin:8px 0}
+.breadth-seg{display:block;height:100%}
+.seg-down{background:#2e9e5b}.seg-up{background:#d9534f}.seg-flat{background:#8a94a6}.seg-excluded{background:repeating-linear-gradient(45deg,#c9a227 0 6px,#a8871d 6px 12px)}
+.legend-dot{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px}
+.heat-table{min-width:0;width:100%}
+.heat-table td.heat{font-weight:600}
+.heat-up{color:var(--up)}.heat-down{color:var(--down)}.heat-na{color:var(--muted)}
+.heat-cat{margin:0;padding:2px 6px;border:none;background:none;color:var(--link);text-align:left}
+.drivers-list{margin:8px 0;padding-left:22px;line-height:1.7}
+.badge{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--control-border);color:var(--muted);white-space:nowrap}
+.badge.stale{color:var(--up);border-color:var(--up)}
+.method-list{line-height:1.65;padding-left:20px}
+@media (max-width:560px){.basket-horizons{grid-template-columns:1fr 1fr 1fr}.tabs button{padding:7px 10px}}
