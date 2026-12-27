@@ -89,3 +89,13 @@ small,footer{color:var(--muted)}
 .badge.stale{color:var(--up);border-color:var(--up)}
 .method-list{line-height:1.65;padding-left:20px}
 @media (max-width:560px){.basket-horizons{grid-template-columns:1fr 1fr 1fr}.tabs button{padding:7px 10px}}
+
+/* HBF Watch */
+.hbf-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin-top:10px}
+.hbf-grid .card h3{margin:0 0 8px}
+.hbf-ind-value{font-size:26px;font-weight:700;line-height:1.15}
+.milestone-list{line-height:1.65;padding-left:20px}
+.milestone-list li{margin:8px 0}
+.badge.done{color:var(--down);border-color:var(--down)}
+.badge.next{color:var(--accent);border-color:var(--accent);font-weight:700}
+.badge.watch{color:var(--muted)}

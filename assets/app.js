@@ -357,6 +357,7 @@ const breadthMoves=comparableSpot.map(s=>({s,m:latestMove(s)})).filter(x=>x.m);
     <li><b>Forecasts:</b> QoQ ranges plot at midpoint; only the latest vintage per item+quarter plots, earlier vintages stay in Forecast revisions and Quotes.</li>
     <li><b>Stale:</b> source date more than 60 days before the snapshot date. Stale rows are flagged, never silently dropped.</li>
     <li><b>Coverage honesty:</b> stored-observation count includes history and old forecasts; comparable/fresh counts above are the usable-now subset.</li>
+    <li><b>HBF Watch:</b> milestone timeline curated at sync time (27 Dec 2026) with source links; indicators computed from stored NAND/enterprise-SSD QoQ forecasts and TLC wafer spot rows. The Muse version searches daily for HBF milestones; this static copy updates on sync.</li>
     <li><b>Sync:</b> Muse version refreshes daily ~09:31 HKT; this static GitHub copy syncs daily late morning. Data lives in <code>data/data.json</code>; the UI computes everything above in the browser from that file.</li>
     </ul>`;
   const csvBtn=document.getElementById('csv-export');
@@ -382,6 +383,56 @@ const breadthMoves=comparableSpot.map(s=>({s,m:latestMove(s)})).filter(x=>x.m);
   }
 })();
 
+
+// ---- HBF Watch indicators (computed from stored observations) ----
+(function renderHbf(){
+  const el=document.getElementById('hbf-indicators');if(!el)return;
+  const fmtRange=x=>x==null?'—':((x.lo>0?'+':'')+x.lo+' to '+(x.hi>0?'+':'')+x.hi+'% QoQ');
+  const mid=x=>x==null||x.lo==null?null:(x.lo+x.hi)/2;
+  const fmtMid=x=>{const m=mid(x);return m==null?'':`midpoint ${m>0?'+':''}${m.toFixed(1)}%`;};
+  function latestForecasts(item,n){
+    const rows=O.filter(x=>x.item===item&&x.kind==='forecast_qoq');
+    const byPeriod=new Map();
+    rows.forEach(x=>byPeriod.set(x.period,x)); // last stored vintage per quarter wins
+    return [...byPeriod.values()].sort((a,b)=>parsePeriod(b.period).sort-parsePeriod(a.period).sort).slice(0,n);
+  }
+  const cards=[];
+  // Headline = current quarter at snapshot date; next quarter shown beneath.
+  const nandAll=latestForecasts('NAND flash contract',8);
+  const nandCur=nandAll.find(x=>parsePeriod(x.period).time<=snapshotMs)||nandAll[0];
+  const nandNext=nandAll.filter(x=>parsePeriod(x.period).time>snapshotMs).pop();
+  const nand=nandCur?[nandCur]:[];
+  if(nandCur){
+    const latest=nandCur;
+    cards.push(`<div class="card"><h3>NAND contract QoQ</h3><div class="hbf-ind-value">${fmtRange(latest)}</div>`
+      +`<p>${esc(latest.period)} forecast · ${fmtMid(latest)}${staleBadge(latest)}<br><small>${esc(latest.note)} — <a href="${esc(latest.url)}" target="_blank" rel="noopener">${esc(latest.src)}</a>, ${esc(latest.sdate)}</small></p>`
+      +(nandNext?`<p>Next quarter ${esc(nandNext.period)}: ${fmtRange(nandNext)} (${fmtMid(nandNext)})</p>`:'')+`</div>`);
+  } else cards.push('<div class="card"><h3>NAND contract QoQ</h3><p>No NAND contract QoQ forecast in this snapshot.</p></div>');
+  const essd=latestForecasts('Enterprise SSD contract',1)[0];
+  if(essd){
+    cards.push(`<div class="card"><h3>Enterprise SSD contract QoQ</h3><div class="hbf-ind-value">${fmtRange(essd)}</div>`
+      +`<p>${esc(essd.period)} forecast · ${fmtMid(essd)}${staleBadge(essd)}<br><small>${esc(essd.note)} — <a href="${esc(essd.url)}" target="_blank" rel="noopener">${esc(essd.src)}</a>, ${esc(essd.sdate)}</small></p></div>`);
+  } else cards.push('<div class="card"><h3>Enterprise SSD contract QoQ</h3><p>No enterprise SSD QoQ forecast in this snapshot.</p></div>');
+  const tlc=O.filter(x=>x.item==='512Gb TLC wafer'&&x.kind==='spot'&&x.value!=null)
+    .map(x=>({...x,_t:parseLooseDate(x.period)})).filter(x=>Number.isFinite(x._t))
+    .sort((a,b)=>b._t-a._t);
+  const tlcDedup=[];const seenT=new Set();
+  tlc.forEach(x=>{const k=x._t+'|'+x.value;if(!seenT.has(k)){seenT.add(k);tlcDedup.push(x);}});
+  if(tlcDedup.length){
+    const [latest,prior]=tlcDedup;
+    const chg=prior?((latest.value/prior.value-1)*100):null;
+    cards.push(`<div class="card"><h3>512Gb TLC wafer spot</h3><div class="hbf-ind-value">$${latest.value}</div>`
+      +`<p>${esc(latest.period)} · ${esc(latest.unit)}${staleBadge(latest)}`
+      +(prior?`<br>${chg>0?'+':''}${chg.toFixed(1)}% vs $${prior.value} on ${esc(prior.period)}`:'')
+      +`<br><small>${esc(latest.note)} — <a href="${esc(latest.url)}" target="_blank" rel="noopener">${esc(latest.src)}</a>, ${esc(latest.sdate)}</small></p></div>`);
+  } else cards.push('<div class="card"><h3>512Gb TLC wafer spot</h3><p>No TLC wafer spot series in this snapshot.</p></div>');
+  el.innerHTML=cards.join('');
+  const teaser=document.getElementById('hbf-teaser');
+  if(teaser&&nand.length&&essd&&tlcDedup.length){
+    teaser.innerHTML+=`<p><b>Indicators:</b> NAND ${esc(nand[0].period)} ${fmtRange(nand[0])} (${fmtMid(nand[0])}) · Enterprise SSD ${esc(essd.period)} ${fmtRange(essd)} · 512Gb TLC wafer $${tlcDedup[0].value} (${esc(tlcDedup[0].period)}).</p>`;
+  }
+})();
+
 // ---- Tabs (charts redraw when their panel becomes visible) ----
 function activateTab(name){
   document.querySelectorAll('.tabs [data-tab]').forEach(b=>{
@@ -391,6 +442,7 @@ function activateTab(name){
   if(window.__redrawCharts)requestAnimationFrame(window.__redrawCharts);
 }
 document.querySelectorAll('.tabs [data-tab]').forEach(b=>b.onclick=()=>activateTab(b.dataset.tab));
+const openHbf=document.getElementById('open-hbf');if(openHbf)openHbf.onclick=()=>activateTab('hbf');
 
 // Pick at most `max` evenly spaced tick indices, always including the
 // first and last point, and never repeating the same label twice in a row.
